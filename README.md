@@ -27,7 +27,13 @@ python 3.10
 For example, to run a\* to find the shortest path between start and goal in a grid world
 
 ```python
-python examples/planning/path_planning/test_a_star.py
+python examples/algorithms/planning/path_planning/run_a_star.py
+```
+
+For the cost-aware differential-drive planning application, run:
+
+```shell
+python examples/applications/navigation/run_cost_aware_diff_drive_path_planning.py
 ```
 
 ## News

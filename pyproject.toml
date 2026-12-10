@@ -12,7 +12,7 @@ dependencies = [
     "scikit-learn",
     "typing_extensions",
     "networkx",
-    "pygame",
+    "pygame-ce",
     "cvxpy",
 ]
 requires-python = ">=3.10"
@@ -23,6 +23,12 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICEN[CS]E.*"]
 
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["robotics_algorithm", "robotics_applications"]
+
 [tool.ruff]
 line-length = 120
 
@@ -30,3 +36,6 @@ line-length = 120
 quote-style = "single"
 indent-style = "space"
 docstring-code-format = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
