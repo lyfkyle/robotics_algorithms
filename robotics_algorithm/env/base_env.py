@@ -183,6 +183,14 @@ class BaseEnv:
         """Sample an observation for the state."""
         raise NotImplementedError()
 
+    def state_box_plus(self, state: np.ndarray, delta_state: np.ndarray) -> np.ndarray:
+        """Apply a local state displacement; override for non-Euclidean states."""
+        return state + delta_state
+
+    def state_box_minus(self, state: np.ndarray, other_state: np.ndarray) -> np.ndarray:
+        """Return the local displacement between states; override for non-Euclidean states."""
+        return state - other_state
+
     def state_transition_func(self, state: np.ndarray, action: np.ndarray) -> np.ndarray:
         """Calculate the next state given current state and action.
 
@@ -231,6 +239,13 @@ class BaseEnv:
             obs (np.ndarray): observation
         """
         raise NotImplementedError()
+
+    def observation_box_minus(self, observation: np.ndarray, other_observation: np.ndarray) -> np.ndarray:
+        """Return the observation-space residual.
+
+        Override for non-Euclidean observations, such as angles that require wrapping.
+        """
+        return observation - other_observation
 
     def observation_jacobian(self, state: np.ndarray, observation: np.ndarray) -> np.ndarray:
         """Linearize observation function around current state and observation.

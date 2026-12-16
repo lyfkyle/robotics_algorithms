@@ -15,7 +15,7 @@ dependencies = [
     "pygame-ce",
     "cvxpy",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [{ name = "Lu Yunfan", email = "luyunfan44@gmail.com" }]
 maintainers = [{ name = "Lu Yunfan", email = "luyunfan44@gmail.com" }]
 description = "A collection of robotics algorithms"
@@ -30,7 +30,7 @@ test = ["pytest"]
 packages = ["robotics_algorithm", "robotics_applications"]
 
 [tool.ruff]
-line-length = 120
+line-length = 100
 
 [tool.ruff.format]
 quote-style = "single"
