@@ -1,10 +1,12 @@
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
+from matplotlib.patches import FancyArrowPatch
 from scipy.spatial.transform import Rotation as R
 import numpy as np
 
 from robotics_algorithm.domain_algorithms.navigation.fast_lio_odometry_fusion.fast_lio2 import FastLIO2
 from robotics_algorithm.env.navigation.diff_drive_loc import DiffDriveLocalization
+from robotics_algorithm.utils.transformation import se2_to_pos_quat
 
 
 def spiral_velocity(spiral_radius, spiral_growth_rate, time, linear_velocity):
@@ -36,29 +38,42 @@ def create_plot(env, fast_lio):
         fast_lio (FastLIO2): The filter being visualized.
 
     Returns:
-        tuple: The figure and a function accepting true and estimated position histories.
+        tuple: The figure and a function accepting position histories and a lidar scan.
     """
     plt.ion()
-    fig = plt.figure(figsize=(15, 9))
-    grid = fig.add_gridspec(2, 2, width_ratios=(2, 1))
+    fig = plt.figure(figsize=(12, 7))
+    grid = fig.add_gridspec(2, 3, width_ratios=(1.8, 1, 1.05))
     env_ax = fig.add_subplot(grid[:, 0])
     map_ax = fig.add_subplot(grid[0, 1])
     association_ax = fig.add_subplot(grid[1, 1])
+    state_ax = fig.add_subplot(grid[:, 2])
     env_ax.add_patch(
         plt.Rectangle((0, 0), env.size, env.size, fill=False, edgecolor='black', label='Walls')
     )
     for obstacle_x, obstacle_y, radius in env.obstacles:
         env_ax.add_patch(plt.Circle((obstacle_x, obstacle_y), radius, color='gray'))
-    env_map = env_ax.scatter([], [], s=3, c='gray', alpha=0.4, label='Local map')
-    env_scan = env_ax.scatter([], [], s=8, c='tab:orange', label='LiDAR scan')
+    env_map = env_ax.scatter([], [], s=3, c='gray', alpha=0.4, label='Estimated local map')
+    env_scan = env_ax.scatter(
+        [], [], s=8, c='tab:orange', label='LiDAR scan (ground-truth pose)'
+    )
     env_residuals = LineCollection(
-        [], colors='tab:red', linewidths=1, label='Point-to-line residual'
+        [], colors='tab:red', linewidths=1, label='Estimated point-to-line residual'
     )
     env_ax.add_collection(env_residuals)
     truth_path, = env_ax.plot([], [], c='tab:blue', label='Ground truth')
     estimate_path, = env_ax.plot([], [], c='tab:green', label='Fast-LIO estimate')
     truth_position, = env_ax.plot([], [], 'o', c='tab:blue', markersize=8)
     estimate_position, = env_ax.plot([], [], 'x', c='tab:green', markersize=8)
+    truth_heading = FancyArrowPatch(
+        (0, 0), (0, 0), arrowstyle='-|>', mutation_scale=15,
+        color='tab:blue', linewidth=3, zorder=5,
+    )
+    estimate_heading = FancyArrowPatch(
+        (0, 0), (0, 0), arrowstyle='-|>', mutation_scale=10,
+        color='tab:green', linewidth=1.5, zorder=6,
+    )
+    env_ax.add_patch(truth_heading)
+    env_ax.add_patch(estimate_heading)
     env_ax.set(xlim=(-0.5, env.size + 0.5), ylim=(-0.5, env.size + 0.5))
     env_ax.legend(loc='upper right')
 
@@ -82,7 +97,7 @@ def create_plot(env, fast_lio):
         [], [], s=10, c='tab:red', alpha=0.5, label='Map points used'
     )
     association_scan = association_ax.scatter(
-        [], [], s=8, c='tab:orange', label='LiDAR scan'
+        [], [], s=8, c='tab:orange', label='LiDAR scan (estimated pose)'
     )
     association_residuals = LineCollection(
         [], colors='tab:red', linewidths=1, label='Point-to-line residual'
@@ -96,27 +111,63 @@ def create_plot(env, fast_lio):
         ax.set(xlabel='x (m)', ylabel='y (m)')
         ax.set_aspect('equal', adjustable='box')
         ax.set_autoscale_on(False)
+    state_ax.set_axis_off()
+    state_ax.set_title('State (IMU biases)', loc='left', fontsize='medium')
+    state_text = state_ax.text(
+        0, 0.98, '', transform=state_ax.transAxes, va='top', family='monospace', fontsize=9
+    )
     fig.tight_layout()
 
-    def update_plot(true_positions, estimated_positions):
+    def fit_state_text(event=None):
+        """Fit state values within their panel after updates and window resizes."""
+        if not state_text.get_text():
+            return
+        state_text.set_fontsize(9)
+        text_bounds = state_text.get_window_extent()
+        panel_bounds = state_ax.get_window_extent()
+        scale = min(
+            1.0,
+            panel_bounds.width / text_bounds.width,
+            (text_bounds.y1 - panel_bounds.y0) / text_bounds.height,
+        )
+        state_text.set_fontsize(max(1.0, 9 * scale * 0.97))
+        if event is not None:
+            fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect('resize_event', fit_state_text)
+
+    def update_plot(true_positions, estimated_positions, observation):
         """Refresh all panels using the current environment, filter, and position histories.
 
         Args:
             true_positions (list): Ground-truth positions.
             estimated_positions (list): Estimated positions.
+            observation (np.ndarray): Current lidar-frame scan with shape (N, 3).
         """
-        map_points = np.asarray(fast_lio.local_map.points).reshape(-1, 3)
+        map_points = fast_lio.local_map.get_points()
         true_path = np.asarray(true_positions)
         estimated_path = np.asarray(estimated_positions)
-        scan_points = fast_lio.last_scan_points_world
+        lidar_pos_world, R_lidar_to_world = env._lidar_pose_world(env.cur_state)
+        true_scan_points = np.asarray(observation).reshape(-1, 3) @ R_lidar_to_world.T
+        true_scan_points += lidar_pos_world
+        estimated_scan_points = fast_lio.last_scan_points_world
         segments = fast_lio.last_association_segments_world
         env_map.set_offsets(map_points[:, :2])
-        env_scan.set_offsets(scan_points[:, :2])
+        env_scan.set_offsets(true_scan_points[:, :2])
         env_residuals.set_segments(segments[:, :, :2])
         truth_path.set_data(true_path[:, 0], true_path[:, 1])
         estimate_path.set_data(estimated_path[:, 0], estimated_path[:, 1])
         truth_position.set_data([true_path[-1, 0]], [true_path[-1, 1]])
         estimate_position.set_data([estimated_path[-1, 0]], [estimated_path[-1, 1]])
+        estimated_rpy = R.from_quat(
+            fast_lio.state[6:10], scalar_first=True
+        ).as_euler('xyz', degrees=True)
+        for heading, position, yaw in (
+            (truth_heading, true_path[-1], env.cur_state[2]),
+            (estimate_heading, estimated_path[-1], np.radians(estimated_rpy[2])),
+        ):
+            direction = np.array([np.cos(yaw), np.sin(yaw)])
+            heading.set_positions(position, position + max(0.5, 3 * env.robot_radius) * direction)
         env_ax.set_title(f'Environment and trajectories, t = {env.timestamp:.2f} s')
 
         center_x, center_y = fast_lio.local_map.map_center[:2]
@@ -133,13 +184,37 @@ def create_plot(env, fast_lio):
                 ylim=(center_y - radius, center_y + radius),
             )
         association_points.set_offsets(fast_lio.last_association_map_points_world[:, :2])
-        association_scan.set_offsets(scan_points[:, :2])
+        association_scan.set_offsets(estimated_scan_points[:, :2])
         association_residuals.set_segments(segments[:, :, :2])
+
+        true_state = np.concatenate((
+            env.cur_state[:2], [0.0], env._last_imu_lin_vel_world,
+            [0.0, 0.0, np.degrees(env.cur_state[2])],
+            env.imu_accel_bias, env.imu_gyro_bias, env.gravity_world,
+        ))
+        estimated_state = np.concatenate((
+            fast_lio.state[:6], estimated_rpy,
+            fast_lio.state[10:19],
+        ))
+        state_labels = (
+            'x (m)', 'y (m)', 'z (m)',
+            'vx (m/s)', 'vy (m/s)', 'vz (m/s)',
+            'roll (deg)', 'pitch (deg)', 'yaw (deg)',
+            'b_ax (m/s2)', 'b_ay (m/s2)', 'b_az (m/s2)',
+            'b_gx (rad/s)', 'b_gy (rad/s)', 'b_gz (rad/s)',
+            'gx (m/s2)', 'gy (m/s2)', 'gz (m/s2)',
+        )
+        state_rows = [
+            f'{label:<13}{true_value:>10.3f}{estimated_value:>10.3f}'
+            for label, true_value, estimated_value in zip(state_labels, true_state, estimated_state)
+        ]
+        state_text.set_text(f'{"":<13}{"Truth":>10}{"Estimate":>10}\n' + '\n'.join(state_rows))
+        fit_state_text()
         fig.canvas.draw_idle()
 
     return fig, update_plot
 
-
+# Init env and algorithm
 lidar_pos_body = [0.0, 0.0, 0.0]
 lidar_quat_body = [0.0, 0.0, 0.0, 1.0]
 env = DiffDriveLocalization(lidar_pos_body=lidar_pos_body,
@@ -149,15 +224,17 @@ fast_lio = FastLIO2(env)
 # Test 1: empty environment, spiral trajectory, robot start at (5,5)
 observation, info = env.reset(empty=True, random_env=False)
 env.cur_state[:2] = np.array([5.0, 5.0])
+observation = env.sample_observation(env.cur_state)
 
-fast_lio.set_initial_state(env.cur_state[:3], R.from_euler('z', env.cur_state[2]).as_quat(scalar_first=True))
+initial_pos, initial_quat = se2_to_pos_quat(env.cur_state[:3], scalar_first=True)
+fast_lio.set_initial_state(initial_pos,initial_quat)
 
 true_positions = [env.cur_state[:2].copy()]
 estimated_positions = [fast_lio.nominal_state[:2].copy()]
 print('Showing the last LiDAR linearization and point-to-line residuals.')
 
 fig, update_plot = create_plot(env, fast_lio)
-update_plot(true_positions, estimated_positions)
+update_plot(true_positions, estimated_positions, observation)
 plt.show(block=False)
 plt.pause(0.001)
 
@@ -172,7 +249,7 @@ for step in range(500):
 
     true_positions.append(env.cur_state[:2].copy())
     estimated_positions.append(fast_lio.state[:2].copy())
-    update_plot(true_positions, estimated_positions)
+    update_plot(true_positions, estimated_positions, observation)
     plt.pause(0.001)
     if terminated or truncated:
         print('Spiral stopped early due to termination or truncation.')

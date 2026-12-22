@@ -8,55 +8,106 @@ from robotics_algorithm.utils.transformation import get_T_from_pos_quat, get_T_f
 
 # TODO add liar undistortion to scan-end time
 
-class LocalPointMap:
+class LocalGridMap:
+    """Local map represented by occupied world-frame XY grid cells.
+
+    Each occupied cell is represented by its center, with z fixed at zero.
+    """
+
     def __init__(self, robot_pos, lidar_range):
-        self.points = []
+        """Initialize the local map around the robot.
+
+        Args:
+            robot_pos (np.ndarray): Initial robot position in the world frame.
+            lidar_range (float): Maximum lidar range in meters.
+        """
+        self._grid_resolution = 0.025  # meters
+        self._occupied_cells = set()
         self._points_array = None
         self._tree = None
         self.map_center = robot_pos.copy() # in world frame
         self.map_radius = lidar_range * 2 # map size must be larger than lidar radius
 
+    def _grid_cell(self, point):
+        """Return the world-frame XY grid cell containing a point."""
+        return tuple(np.floor(point[:2] / self._grid_resolution).astype(int))
+
+    @property
+    def grid_resolution(self):
+        """Return the XY grid cell width in meters."""
+        return self._grid_resolution
+
+    def get_points(self):
+        """Return occupied cell centers in the world frame.
+
+        Returns:
+            np.ndarray: Cell centers with shape (N, 3) and zero z coordinates.
+        """
+        if self._points_array is None:
+            cells = np.asarray(list(self._occupied_cells), dtype=float).reshape(-1, 2)
+            centers_xy = (cells + 0.5) * self._grid_resolution
+            self._points_array = np.column_stack((centers_xy, np.zeros(len(cells))))
+        return self._points_array
+
     def get_closest_points(self, point, k=1):
-        # Return the k closest points to the given point
-        if len(self.points) == 0:
+        """Return the k closest map points by XY distance.
+
+        Args:
+            point (np.ndarray): Query point in the world frame.
+            k (int): Number of neighbors to return.
+
+        Returns:
+            np.ndarray or list: Neighboring cell centers, or an empty list for an empty map.
+        """
+        if not self._occupied_cells:
             return []
 
         if self._tree is None:
-            self._points_array = np.array(self.points)
-            self._tree = cKDTree(self._points_array)
+            self._tree = cKDTree(self.get_points()[:, :2])
 
         if k == 0:
             return self._points_array[:0]
 
         query_k = min(k, len(self._points_array)) if k > 0 else len(self._points_array)
-        _, closest_indices = self._tree.query(point, k=query_k)
+        _, closest_indices = self._tree.query(point[:2], k=query_k)
         closest_indices = np.atleast_1d(closest_indices)
         if k < 0:
             closest_indices = closest_indices[:k]
         return self._points_array[closest_indices]
 
     def update_map_center(self, new_robot_pos, lidar_points_world):
+        """Recenter the XY map if needed and mark scan points' XY cells as occupied.
+
+        Args:
+            new_robot_pos (np.ndarray): Current robot position in the world frame.
+            lidar_points_world (np.ndarray): World-frame scan points with shape (N, 3).
+        """
         lidar_points_world = np.asarray(lidar_points_world).reshape(-1, 3)
         # Recenter before adding a scan that extends beyond the current map.
-        if not self.points or np.any(
-            np.linalg.norm(lidar_points_world - self.map_center, axis=1) > self.map_radius
+        if not self._occupied_cells or np.any(
+            np.linalg.norm(lidar_points_world[:, :2] - self.map_center[:2], axis=1)
+            > self.map_radius
         ):
             self.map_center = np.asarray(new_robot_pos).copy()
-            self.points = [
-                point for point in self.points
-                if np.linalg.norm(point - self.map_center) <= self.map_radius
-            ]
+            self._occupied_cells = {
+                cell for cell in self._occupied_cells
+                if np.linalg.norm(
+                    (np.asarray(cell) + 0.5) * self._grid_resolution - self.map_center[:2]
+                ) <= self.map_radius
+            }
 
-        # Now all lidar points should be within map radius. Add new lidar points to the map
         for point in lidar_points_world:
-            assert np.linalg.norm(point - self.map_center) <= self.map_radius, "Lidar point outside map radius"
-            self.points.append(point)
+            assert np.linalg.norm(point[:2] - self.map_center[:2]) <= self.map_radius, (
+                'Lidar point outside map radius'
+            )
+            self._occupied_cells.add(self._grid_cell(point))
 
         self._points_array = None
         self._tree = None
 
     def clear(self):
-        self.points = []
+        """Remove all map points and reset the center and spatial indexes."""
+        self._occupied_cells.clear()
         self._points_array = None
         self._tree = None
         self.map_center = np.zeros(3)
@@ -98,7 +149,7 @@ class FastLIO2:
         self.tol = tol
         self.max_iter = max_iter
         self.num_match_points = 5
-        self.max_neighbor_distance_squared = 5.0  # m^2
+        self.max_neighbor_distance_squared = 0.2  # m^2
         self.max_line_point_distance = 0.1  # m
         self.dt = env.action_dt
         self.R_body_to_lidar = env.R_body_to_lidar.copy()
@@ -130,7 +181,7 @@ class FastLIO2:
         self.error_state_cov = 1e-4 * np.eye(18)
 
         # Initialize local point map. Fast-lio needs this for measurement
-        self.local_map = LocalPointMap(self.nominal_state[:3], env.lidar_range)
+        self.local_map = LocalGridMap(self.nominal_state[:3], env.lidar_range)
         self.last_scan_points_world = np.empty((0, 3))
         self.last_association_segments_world = np.empty((0, 2, 3))
         self.last_association_map_points_world = np.empty((0, 3))
@@ -226,14 +277,14 @@ class FastLIO2:
         # delta_vel
         nominal_state_R = R.from_quat(self.nominal_state[6:10], scalar_first=True).as_matrix()
         self.F[3:6, 6:9] = -nominal_state_R @ skew_symmetric(imu_acc - nominal_acc_bias) * self.dt
-        self.F[3:6, 10:13] = (
+        self.F[3:6, 9:12] = (
             -nominal_state_R * self.dt
         )  # delta_vel affected by accel bias through rotation
         self.F[3:6, 15:18] = np.eye(3) * self.dt  # delta_vel affected by gravity through rotation
 
         # delta_theta
         self.F[6:9, 6:9] = R.from_rotvec(-(imu_gyro - nominal_gyro_bias) * self.dt).as_matrix()
-        self.F[6:9, 13:16] = (
+        self.F[6:9, 12:15] = (
             -np.eye(3) * self.dt
         )  # delta_theta affected by gyro bias through rotation
 
@@ -384,7 +435,7 @@ class FastLIO2:
                     continue
 
                 # Check 2: Neighbors are ordered by distance; reject a sparse neighborhood.
-                farthest_offset = closest_points_world[-1] - point_world
+                farthest_offset = closest_points_world[-1, :2] - point_world[:2]
                 if farthest_offset @ farthest_offset > self.max_neighbor_distance_squared:
                     continue
 
@@ -394,6 +445,16 @@ class FastLIO2:
 
                 # Fit a line
                 line_point_world, line_normal_world = self.fit_line(closest_points_world)
+
+                # TODO Require line support spanning at least three grid cells.
+                line_direction_world = np.array([
+                    -line_normal_world[1], line_normal_world[0], 0.0
+                ])
+                line_extent = np.ptp(
+                    (closest_points_world - line_point_world) @ line_direction_world
+                )
+                if line_extent < 3 * self.local_map.grid_resolution:
+                    continue
 
                 # Check 4: Every neighbor must lie close to the fitted line in the world XY plane.
                 neighbor_residuals = (closest_points_world - line_point_world) @ line_normal_world

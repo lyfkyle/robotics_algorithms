@@ -46,6 +46,13 @@ def transform_points(T: np.ndarray, points: np.ndarray) -> np.ndarray:
     transformed_points_homogeneous = T @ points_homogeneous.T
     return transformed_points_homogeneous[:3, :].T
 
+def se2_to_pos_quat(se2_pose, scalar_first=True):
+    """Convert a planar SE(2) pose (x, y, theta) to a position and quaternion representation."""
+    x, y, theta = se2_pose
+    pos = np.array([x, y, 0.0])
+    quat = R.from_euler('z', theta).as_quat(scalar_first=scalar_first)  # Returns [x, y, z, w] by default
+    return pos, quat
+
 def T_to_se2_pose(T):
     """Extract a planar SE(2) pose (x, y, theta) from a 4x4 SE(3) matrix, assuming rotation about z only."""
     x, y = T[0, 3], T[1, 3]
