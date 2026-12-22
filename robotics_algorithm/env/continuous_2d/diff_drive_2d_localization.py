@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import multivariate_normal
-from typing_extensions import override
+from typing import override
 
 from robotics_algorithm import utils
 from robotics_algorithm.env.base_env import (
@@ -273,3 +273,5 @@ class DiffDrive2DLocalization(DiffDrive2DEnv, StochasticEnv, PartiallyObservable
             plt.pause(0.01)
         else:
             plt.show()
+
+

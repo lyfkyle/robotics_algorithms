@@ -27,3 +27,13 @@ def smooth(scalars: list[float], weight: float = 0.5) -> list[float]:  # Weight 
         last = smoothed_val  # Anchor the last smoothed value
 
     return smoothed
+
+
+def skew_symmetric(v: np.ndarray) -> np.ndarray:
+    """Return the skew-symmetric matrix of a 3D vector."""
+    assert v.shape == (3,), "Input vector must be 3-dimensional."
+    return np.array([
+        [0, -v[2], v[1]],
+        [v[2], 0, -v[0]],
+        [-v[1], v[0], 0]
+    ])

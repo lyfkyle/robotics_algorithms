@@ -16,6 +16,36 @@ def get_T(pos, rotvec):
     T[0:3, 3] = pos
     return T
 
+def get_T_from_pos_quat(pos, quat, scalar_first=True):
+    """Get a 4x4 SE(3) transformation matrix from position and quaternion."""
+    T = np.eye(4)
+    T[0:3, 0:3] = Rotation.from_quat(quat, scalar_first=scalar_first).as_matrix()
+    T[0:3, 3] = pos
+    return T
+
+def get_T_from_pos_R(pos, R):
+    """Get a 4x4 SE(3) transformation matrix from position and rotation matrix."""
+    T = np.eye(4)
+    T[0:3, 0:3] = R
+    T[0:3, 3] = pos
+    return T
+
+def transform_points(T: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """Transform a set of 3D points using a 4x4 SE(3) transformation matrix.
+    Args:
+        T (np.ndarray): A 4x4 SE(3) transformation matrix.
+        points (np.ndarray): An array of 3D points with shape (N, 3).
+
+    Returns:
+        np.ndarray: The transformed 3D points with shape (N, 3).
+    
+    """
+    assert T.shape == (4, 4), "Transformation matrix must be 4x4"
+    assert points.ndim == 2 and points.shape[1] == 3, "Points array must have shape (N, 3)"
+
+    points_homogeneous = np.column_stack([points, np.ones(len(points))])
+    transformed_points_homogeneous = T @ points_homogeneous.T
+    return transformed_points_homogeneous[:3, :].T
 
 def se3_to_planar_pose(T):
     """Extract a planar SE(2) pose (x, y, theta) from a 4x4 SE(3) matrix, assuming rotation about z only."""
@@ -24,23 +54,12 @@ def se3_to_planar_pose(T):
     return np.array([x, y, theta])
 
 
-def skew_symmetric(v):
-    """Get the skew-symmetric matrix of a 3D vector."""
-    return np.array(
-        [
-            [0, -v[2], v[1]],
-            [v[2], 0, -v[0]],
-            [-v[1], v[0], 0],
-        ]
-    )
-
-
 def get_twist_matrix(twist):
     """Get the 4x4 matrix representation of a 6D twist vector."""
     omega = twist[0:3]
     v = twist[3:6]
     twist_matrix = np.zeros((4, 4))
-    twist_matrix[0:3, 0:3] = skew_symmetric(omega)
+    twist_matrix[0:3, 0:3] = math_utils.skew_symmetric(omega)
     twist_matrix[0:3, 3] = v
     return twist_matrix
 

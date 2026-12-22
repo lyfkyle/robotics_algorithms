@@ -87,6 +87,7 @@ strongly justifies them and no suitable existing dependency or pattern is availa
 - Add or update a runnable example when new algorithm behavior benefits from demonstration or manual validation.
 - Match the Ruff-compatible style configured in `pyproject.toml`: 100-character lines, single quotes, and space
   indentation.
+- Mark overridden methods with `@override` from `typing`.
 
 ## Think before coding
 
@@ -104,5 +105,5 @@ strongly justifies them and no suitable existing dependency or pattern is availa
 # 5. Test files
 
 - Avoid adding unnecessary tests, especially while behavior is still changing during implementation.
-- Put quick, temporary validation scripts in `tmp/` and remove them when finished. Do not put
-  temporary test scripts in `tests/` unless the user specifically asks for them.
+- Do not add tests under `tests/` unless the user specifically asks for them.
+- Put quick, temporary validation scripts in `tmp/` and remove them when finished.

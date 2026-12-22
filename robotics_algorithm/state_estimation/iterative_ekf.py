@@ -35,7 +35,7 @@ class IEKF(ExtendedKalmanFilter):
         Args:
             obs (np.ndarray): Observation used to refine the predicted state estimate.
         """
-        # - Iteratively refine the state estimate until convergence
+        # ------- Iteratively refine the state estimate until convergence
         state_k = np.array(self.pred_state)
 
         for k in range(self.max_iter):
