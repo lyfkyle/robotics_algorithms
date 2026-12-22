@@ -6,13 +6,15 @@ from robotics_algorithm.env.navigation.diff_drive_loc import DiffDriveLocalizati
 from robotics_algorithm.utils.math_utils import skew_symmetric
 from robotics_algorithm.utils.transformation import get_T_from_pos_quat, get_T_from_pos_R, transform_points
 
+# TODO add liar undistortion to scan-end time
+
 class LocalPointMap:
-    def __init__(self):
+    def __init__(self, robot_pos, lidar_range):
         self.points = []
         self._points_array = None
         self._tree = None
-        self.map_center = np.zeros(3) # in world frame
-        self.map_radius = 10.0
+        self.map_center = robot_pos.copy() # in world frame
+        self.map_radius = lidar_range * 2 # map size must be larger than lidar radius
 
     def get_closest_points(self, point, k=1):
         # Return the k closest points to the given point
@@ -33,20 +35,22 @@ class LocalPointMap:
             closest_indices = closest_indices[:k]
         return self._points_array[closest_indices]
 
-    def update_map_center(self, new_center, lidar_points_world):
-        # If robot has moved, remove points that are now far away
-        self.map_center = new_center
-        if len(self.points) > 0:
-            points_array = np.array(self.points)
-            distances = np.linalg.norm(points_array - new_center, axis=1)
-            far_indices = np.where(distances > self.map_radius)[0]  # Remove points farther than map radius
-            for idx in sorted(far_indices, reverse=True):
-                self.points.pop(idx)
+    def update_map_center(self, new_robot_pos, lidar_points_world):
+        lidar_points_world = np.asarray(lidar_points_world).reshape(-1, 3)
+        # Recenter before adding a scan that extends beyond the current map.
+        if not self.points or np.any(
+            np.linalg.norm(lidar_points_world - self.map_center, axis=1) > self.map_radius
+        ):
+            self.map_center = np.asarray(new_robot_pos).copy()
+            self.points = [
+                point for point in self.points
+                if np.linalg.norm(point - self.map_center) <= self.map_radius
+            ]
 
-        # Add new lidar points to the map
+        # Now all lidar points should be within map radius. Add new lidar points to the map
         for point in lidar_points_world:
-            if np.linalg.norm(point - new_center) <= self.map_radius:
-                self.points.append(point)
+            assert np.linalg.norm(point - self.map_center) <= self.map_radius, "Lidar point outside map radius"
+            self.points.append(point)
 
         self._points_array = None
         self._tree = None
@@ -56,13 +60,12 @@ class LocalPointMap:
         self._points_array = None
         self._tree = None
         self.map_center = np.zeros(3)
-        self.map_radius = 10.0
 
 class FastLIO:
     """Fast LIO odometry fusion class."""
 
     def __init__(
-        self, env: DiffDriveLocalization, tol: float = 1e-4, max_iter: int = 50,
+        self, env: DiffDriveLocalization, tol: float = 1e-3, max_iter: int = 10,
         accel_bias_noise_std: float = 0.0, gyro_bias_noise_std: float = 0.0,
     ):
         """Initialize the Fast LIO odometry fusion filter.
@@ -122,7 +125,10 @@ class FastLIO:
         self.error_state_cov = np.eye(18)
 
         # Initialize local point map. Fast-lio needs this for measurement
-        self.local_map = LocalPointMap()
+        self.local_map = LocalPointMap(np.r_[env.cur_state[:2], 0.0], env.lidar_range)
+        self.last_scan_points_world = np.empty((0, 3))
+        self.last_association_segments_world = np.empty((0, 2, 3))
+        self.last_association_map_points_world = np.empty((0, 3))
 
     def state_transition_func(self, action):
         # Rewrite state transition function with IMU measurement
@@ -309,10 +315,22 @@ class FastLIO:
         self.error_state_cov = new_error_state_cov
 
     def update(self, observation):
+        """Update the estimate and retain the last linearization for visualization.
+
+        Args:
+            observation (np.ndarray): LiDAR-frame points with shape (N, 3).
+
+        The stored scan points, associated map points, and point-to-line segments
+        are expressed in the world frame at the last linearization, before its state
+        correction. The local map includes the predicted scan before association.
+        """
         # Fast-LIO observation is a list of lidar points in lidar frame.
         # * we assume lidar points in observation is already transformed to the scan-end time.
         # * So we omit the frame transformation for now.
         all_points_lidar = np.asarray(observation, dtype=float).reshape(-1, 3)
+        self.last_scan_points_world = np.empty((0, 3))
+        self.last_association_segments_world = np.empty((0, 2, 3))
+        self.last_association_map_points_world = np.empty((0, 3))
         if len(all_points_lidar) == 0:
             self.nominal_state = self.pred_nominal_state.copy()
             self.state = self.pred_nominal_state.copy()
@@ -342,9 +360,13 @@ class FastLIO:
             # Get measurement and re-linearise
             error_H_k = np.empty((0, 18))
             r_k = np.empty((0, 1))
+            scan_points_world = []
+            association_segments_world = []
+            association_map_points_world = []
             for point_lidar in all_points_lidar:
                 point_body = transform_points(self.T_body_to_lidar, point_lidar.reshape(1, 3))[0]
                 point_world = R_world_to_body @ point_body + nominal_state_k[0:3]
+                scan_points_world.append(point_world)
 
                 # Find the closest points
                 closest_points_world = self.local_map.get_closest_points(point_world, k=5)
@@ -353,9 +375,13 @@ class FastLIO:
 
                 # fit a line
                 line_point_world, line_normal_world = self.fit_line(closest_points_world)
+                association_map_points_world.append(closest_points_world)
 
                 # Check distnace
                 d = -line_normal_world @ (point_world - line_point_world)
+                association_segments_world.append(
+                    [point_world, point_world + d * line_normal_world]
+                )
 
                 # Get the measurement Jacobian for this point
                 H_lidar = self.get_error_state_measurement_jacobian(
@@ -365,6 +391,15 @@ class FastLIO:
                 # Stack all lidar measurements and their corresponding Jacobians together
                 error_H_k = np.vstack([error_H_k, H_lidar])
                 r_k = np.vstack([r_k, d])
+
+            self.last_scan_points_world = np.asarray(scan_points_world).reshape(-1, 3)
+            self.last_association_segments_world = np.asarray(
+                association_segments_world
+            ).reshape(-1, 2, 3)
+            self.last_association_map_points_world = (
+                np.concatenate(association_map_points_world)
+                if association_map_points_world else np.empty((0, 3))
+            )
 
             # Express the prior covariance in the local frame of the current estimate
             diff_to_pred_state = self.state_box_minus(nominal_state_k, self.pred_nominal_state)
@@ -434,6 +469,7 @@ if __name__ == '__main__':
         return linear_velocity, angular_velocity
 
     import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
 
     lidar_pos_body = [0.0, 0.0, 0.0]
     lidar_quat_body = [0.0, 0.0, 0.0, 1.0]
@@ -447,32 +483,127 @@ if __name__ == '__main__':
     ).as_quat(scalar_first=True)
     fast_lio.pred_nominal_state = fast_lio.nominal_state.copy()
     fast_lio.state = fast_lio.nominal_state.copy()
+    fast_lio.local_map.map_center = fast_lio.nominal_state[:3].copy()
 
     true_positions = [env.cur_state[:2].copy()]
     estimated_positions = [fast_lio.nominal_state[:2].copy()]
-    print('Plotting Fast-LIO IMU prediction and LiDAR updates.')
+    print('Showing the last LiDAR linearization and point-to-line residuals.')
+
+    plt.ion()
+    fig = plt.figure(figsize=(15, 9))
+    grid = fig.add_gridspec(2, 2, width_ratios=(2, 1))
+    env_ax = fig.add_subplot(grid[:, 0])
+    map_ax = fig.add_subplot(grid[0, 1])
+    association_ax = fig.add_subplot(grid[1, 1])
+    env_ax.add_patch(
+        plt.Rectangle((0, 0), env.size, env.size, fill=False, edgecolor='black', label='Walls')
+    )
+    for obstacle_x, obstacle_y, radius in env.obstacles:
+        env_ax.add_patch(plt.Circle((obstacle_x, obstacle_y), radius, color='gray'))
+    env_map = env_ax.scatter([], [], s=3, c='gray', alpha=0.4, label='Local map')
+    env_scan = env_ax.scatter([], [], s=8, c='tab:orange', label='LiDAR scan')
+    env_residuals = LineCollection(
+        [], colors='tab:red', linewidths=1, label='Point-to-line residual'
+    )
+    env_ax.add_collection(env_residuals)
+    truth_path, = env_ax.plot([], [], c='tab:blue', label='Ground truth')
+    estimate_path, = env_ax.plot([], [], c='tab:green', label='Fast-LIO estimate')
+    truth_position, = env_ax.plot([], [], 'o', c='tab:blue', markersize=8)
+    estimate_position, = env_ax.plot([], [], 'x', c='tab:green', markersize=8)
+    env_ax.set(xlim=(-0.5, env.size + 0.5), ylim=(-0.5, env.size + 0.5))
+    env_ax.legend(loc='upper right')
+
+    map_plots = []
+    map_centers = []
+    map_robots = []
+    map_boundaries = []
+    for ax in (map_ax, association_ax):
+        map_plots.append(ax.scatter([], [], s=3, c='gray', alpha=0.4, label='Local map'))
+        boundary = plt.Circle(
+            (0, 0), fast_lio.local_map.map_radius, fill=False, edgecolor='black',
+            linestyle='--', label='Map radius'
+        )
+        ax.add_patch(boundary)
+        map_boundaries.append(boundary)
+        center, = ax.plot([], [], '+', c='black', markersize=9, label='Map center')
+        robot, = ax.plot([], [], 'x', c='tab:green', markersize=8, label='Estimate')
+        map_centers.append(center)
+        map_robots.append(robot)
+    association_points = association_ax.scatter(
+        [], [], s=10, c='tab:red', alpha=0.5, label='Map points used'
+    )
+    association_scan = association_ax.scatter(
+        [], [], s=8, c='tab:orange', label='LiDAR scan'
+    )
+    association_residuals = LineCollection(
+        [], colors='tab:red', linewidths=1, label='Point-to-line residual'
+    )
+    association_ax.add_collection(association_residuals)
+    map_ax.set_title('Local map (world-aligned)')
+    association_ax.set_title('LiDAR associations (last linearization)')
+    map_ax.legend(loc='upper right', fontsize='small')
+    association_ax.legend(loc='upper right', fontsize='small')
+    for ax in (env_ax, map_ax, association_ax):
+        ax.set(xlabel='x (m)', ylabel='y (m)')
+        ax.set_aspect('equal', adjustable='box')
+        ax.set_autoscale_on(False)
+    fig.tight_layout()
+
+    def update_plot():
+        """Refresh all panels using the current environment and filter state."""
+        map_points = np.asarray(fast_lio.local_map.points).reshape(-1, 3)
+        true_path = np.asarray(true_positions)
+        estimated_path = np.asarray(estimated_positions)
+        scan_points = fast_lio.last_scan_points_world
+        segments = fast_lio.last_association_segments_world
+        env_map.set_offsets(map_points[:, :2])
+        env_scan.set_offsets(scan_points[:, :2])
+        env_residuals.set_segments(segments[:, :, :2])
+        truth_path.set_data(true_path[:, 0], true_path[:, 1])
+        estimate_path.set_data(estimated_path[:, 0], estimated_path[:, 1])
+        truth_position.set_data([true_path[-1, 0]], [true_path[-1, 1]])
+        estimate_position.set_data([estimated_path[-1, 0]], [estimated_path[-1, 1]])
+        env_ax.set_title(f'Environment and trajectories, t = {env.timestamp:.2f} s')
+
+        center_x, center_y = fast_lio.local_map.map_center[:2]
+        radius = fast_lio.local_map.map_radius
+        for ax, map_plot, center, robot, boundary in zip(
+            (map_ax, association_ax), map_plots, map_centers, map_robots, map_boundaries
+        ):
+            map_plot.set_offsets(map_points[:, :2])
+            center.set_data([center_x], [center_y])
+            robot.set_data([fast_lio.state[0]], [fast_lio.state[1]])
+            boundary.center = (center_x, center_y)
+            ax.set(
+                xlim=(center_x - radius, center_x + radius),
+                ylim=(center_y - radius, center_y + radius),
+            )
+        association_points.set_offsets(fast_lio.last_association_map_points_world[:, :2])
+        association_scan.set_offsets(scan_points[:, :2])
+        association_residuals.set_segments(segments[:, :, :2])
+        fig.canvas.draw_idle()
+
+    update_plot()
+    plt.show(block=False)
+    plt.pause(0.001)
 
     # Command the robot to follow a spiral trajectory.
     for step in range(50):
+        if not plt.fignum_exists(fig.number):
+            break
         action = spiral_velocity(0.5, 0.02, step * env.action_dt, 0.15)
         observation, _, terminated, truncated, info = env.step(action)
-        print(observation)
         fast_lio.predict(info['imu'])
         fast_lio.update(observation)
 
         true_positions.append(env.cur_state[:2].copy())
         estimated_positions.append(fast_lio.state[:2].copy())
+        update_plot()
+        plt.pause(0.001)
         if terminated or truncated:
             print('Spiral stopped early due to termination or truncation.')
             break
 
-    # Plot estimated position against true position.
-    true_positions = np.array(true_positions)
-    estimated_positions = np.array(estimated_positions)
-    plt.plot(true_positions[:, 0], true_positions[:, 1], label='Ground truth')
-    plt.plot(estimated_positions[:, 0], estimated_positions[:, 1], label='IMU prediction')
-    plt.xlabel('x (m)')
-    plt.ylabel('y (m)')
-    plt.axis('equal')
-    plt.legend()
-    plt.show()
+    plt.ioff()
+    if plt.fignum_exists(fig.number):
+        plt.show()

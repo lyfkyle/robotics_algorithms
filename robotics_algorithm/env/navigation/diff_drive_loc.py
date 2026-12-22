@@ -52,7 +52,7 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
         ceiling_height=3.0,
         lidar_pos_body=np.array([0.0, 0.0, 0.0]),
         lidar_quat_body=np.array([0.0, 0.0, 0.0, 1.0]),
-        lidar_range=20.0,
+        lidar_range=5.0,
         lidar_angle_min=-np.pi,
         lidar_angle_max=np.pi,
         lidar_angle_increment=np.pi / 180,
@@ -183,7 +183,7 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
         """Reset the room and return an initial scan and stationary IMU sample.
 
         Args:
-            empty (bool): Remove cylindrical obstacles if true.
+            empty (bool): Remove cylindrical obstacles if true; room boundaries remain.
             random_env (bool): Randomize obstacles and start and goal poses.
 
         Returns:
@@ -522,7 +522,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
             state (np.ndarray): Body pose [x, y, yaw] in the world frame.
 
         Returns:
-            np.ndarray: An (N, 3) array of noisy lidar-frame points.
+            np.ndarray: An (N, 3) array of noisy lidar-frame points. Rays with no
+                return or nonpositive noisy range are omitted.
         """
         points = self.observation_func(state)
         ranges = np.linalg.norm(points, axis=1)
@@ -531,7 +532,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
             0.0,
             self.lidar_range,
         )
-        return points * (noisy_ranges / ranges)[:, None]
+        valid = noisy_ranges > 0
+        return points[valid] * (noisy_ranges[valid] / ranges[valid])[:, None]
 
     @override
     def observation_jacobian(self, state, observation):
@@ -593,6 +595,9 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
                 linewidth=0,
             )
 
+        ax.add_patch(
+            plt.Rectangle((0, 0), self.size, self.size, fill=False, edgecolor='black', linewidth=2)
+        )
         ax.scatter(points_world[:, 0], points_world[:, 1], c='tab:orange', s=3, label='Lidar')
         ax.add_patch(plt.Circle((x, y), self.robot_radius, color='tab:blue', label='Robot'))
         ax.arrow(
