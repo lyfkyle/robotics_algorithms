@@ -1,6 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from typing_extensions import override
+from typing import override
 
 from robotics_algorithm.robot.robot import Robot
 

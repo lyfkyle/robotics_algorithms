@@ -1,4 +1,4 @@
-from typing_extensions import override
+from typing import override
 
 import matplotlib.pyplot as plt
 import numpy as np

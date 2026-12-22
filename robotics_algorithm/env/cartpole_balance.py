@@ -5,7 +5,7 @@ permalink: https://perma.cc/C9ZM-652R
 """
 
 import math
-from typing_extensions import override
+from typing import override
 
 import numpy as np
 import pygame

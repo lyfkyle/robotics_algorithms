@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib import colors
-from typing_extensions import override
+from typing import override
 
 from robotics_algorithm.env.base_env import MDPEnv, DiscreteSpace, DistributionType
 

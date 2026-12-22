@@ -1,4 +1,4 @@
-from typing_extensions import override
+from typing import override
 from enum import Enum
 
 import numpy as np

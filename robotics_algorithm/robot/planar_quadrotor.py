@@ -3,7 +3,7 @@ import math
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.animation import FuncAnimation
-from typing_extensions import override
+from typing import override
 
 from robotics_algorithm.robot.robot import Robot
 

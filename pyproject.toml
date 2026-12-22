@@ -4,13 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "robotics_algorithm"
-version = "0.11.2"
+version = "0.14.0"
 dependencies = [
     "numpy",
     "scipy",
     "matplotlib",
     "scikit-learn",
-    "typing_extensions",
     "networkx",
     "pygame-ce",
     "cvxpy",

@@ -1,6 +1,5 @@
 import matplotlib.pyplot as plt
 import numpy as np
-from typing_extensions import override
 from scipy.linalg import expm, logm
 
 from robotics_algorithm.robot.robot import Robot

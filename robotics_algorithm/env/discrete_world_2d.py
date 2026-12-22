@@ -1,6 +1,6 @@
 import random
 from collections import defaultdict
-from typing_extensions import override
+from typing import override
 
 import numpy as np
 import matplotlib.pyplot as plt

@@ -3,7 +3,7 @@ from typing import Any
 
 import numpy as np
 from matplotlib import colors
-from typing_extensions import override
+from typing import override
 
 from robotics_algorithm.env.base_env import (
     BaseEnv,
