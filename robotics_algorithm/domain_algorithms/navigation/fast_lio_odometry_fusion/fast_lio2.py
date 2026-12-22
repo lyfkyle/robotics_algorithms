@@ -94,8 +94,12 @@ class FastLIO2:
             raise ValueError('Process noise standard deviations must be finite and nonnegative')
         if not np.isfinite(env.lidar_noise_std) or env.lidar_noise_std <= 0:
             raise ValueError('LiDAR noise standard deviation must be finite and positive')
+        
         self.tol = tol
         self.max_iter = max_iter
+        self.num_match_points = 5
+        self.max_neighbor_distance_squared = 5.0  # m^2
+        self.max_line_point_distance = 0.1  # m
         self.dt = env.action_dt
         self.R_body_to_lidar = env.R_body_to_lidar.copy()
         self.lidar_pos_body = env.lidar_pos_body.copy()
@@ -126,10 +130,18 @@ class FastLIO2:
         self.error_state_cov = 1e-4 * np.eye(18)
 
         # Initialize local point map. Fast-lio needs this for measurement
-        self.local_map = LocalPointMap(np.r_[env.cur_state[:2], 0.0], env.lidar_range)
+        self.local_map = LocalPointMap(self.nominal_state[:3], env.lidar_range)
         self.last_scan_points_world = np.empty((0, 3))
         self.last_association_segments_world = np.empty((0, 2, 3))
         self.last_association_map_points_world = np.empty((0, 3))
+
+    def set_initial_state(self, pos, quat):
+        self.nominal_state[:3] = pos
+        self.nominal_state[6:10] = quat
+        self.pred_nominal_state = self.nominal_state.copy()
+        self.state = self.nominal_state.copy()
+
+        self.local_map.map_center = self.nominal_state[:3].copy()
 
     def state_transition_func(self, action):
         # Rewrite state transition function with IMU measurement
@@ -321,9 +333,10 @@ class FastLIO2:
         Args:
             observation (np.ndarray): LiDAR-frame points with shape (N, 3).
 
-        The stored scan points, associated map points, and point-to-line segments
-        are expressed in the world frame at the last linearization. The scan is added to the
-        local map after the state correction, so it never matches itself.
+        Correspondences use the FAST-LIO2 distance and residual checks, adapted to a
+        line in the world XY plane. The stored scan points, accepted map points, and
+        point-to-line segments are expressed in the world frame at the last linearization.
+        The scan is added to the local map after the state correction, so it never matches itself.
         """
         # Fast-LIO observation is a list of lidar points in lidar frame.
         # * we assume lidar points in observation is already transformed to the scan-end time.
@@ -361,17 +374,40 @@ class FastLIO2:
                 point_world = R_world_to_body @ point_body + nominal_state_k[0:3]
                 scan_points_world.append(point_world)
 
-                # Find the closest points
-                closest_points_world = self.local_map.get_closest_points(point_world, k=5)
-                if len(closest_points_world) < 2:
+                # Retrieve closest points
+                closest_points_world = self.local_map.get_closest_points(
+                    point_world, k=self.num_match_points
+                )
+
+                # Check 1: Require enough nearby map points to fit a reliable line.
+                if len(closest_points_world) < self.num_match_points:
                     continue
 
-                # fit a line
-                line_point_world, line_normal_world = self.fit_line(closest_points_world)
-                association_map_points_world.append(closest_points_world)
+                # Check 2: Neighbors are ordered by distance; reject a sparse neighborhood.
+                farthest_offset = closest_points_world[-1] - point_world
+                if farthest_offset @ farthest_offset > self.max_neighbor_distance_squared:
+                    continue
 
-                # Check distnace
+                # Check 3: Coincident XY points cannot define a line.
+                if np.all(closest_points_world[:, :2] == closest_points_world[0, :2]):
+                    continue
+
+                # Fit a line
+                line_point_world, line_normal_world = self.fit_line(closest_points_world)
+
+                # Check 4: Every neighbor must lie close to the fitted line in the world XY plane.
+                neighbor_residuals = (closest_points_world - line_point_world) @ line_normal_world
+                if np.any(np.abs(neighbor_residuals) > self.max_line_point_distance):
+                    continue
+
+                # Calculate the point-to-line distance.
                 d = -line_normal_world @ (point_world - line_point_world)
+                
+                # Check 5: FAST-LIO2's residual score requires |d| < sqrt(point range) / 9.
+                if abs(d) >= np.sqrt(np.linalg.norm(point_lidar)) / 9.0:
+                    continue
+
+                association_map_points_world.append(closest_points_world)
                 association_segments_world.append(
                     [point_world, point_world + d * line_normal_world]
                 )
@@ -393,6 +429,12 @@ class FastLIO2:
                 np.concatenate(association_map_points_world)
                 if association_map_points_world else np.empty((0, 3))
             )
+
+            # Skip if no valid measurements were found in this scan
+            if len(r_k) == 0:
+                self.nominal_state = self.pred_nominal_state.copy()
+                self.state = self.pred_nominal_state.copy()
+                break
 
             # Express the prior covariance in the local frame of the current estimate
             diff_to_pred_state = self.state_box_minus(nominal_state_k, self.pred_nominal_state)
@@ -425,17 +467,16 @@ class FastLIO2:
 
             nominal_state_k = nominal_state_k_plus_1
 
-        # Final update after convergence
-        tmp_matrix = K_k @ error_H_k
-        self.nominal_state = nominal_state_k.copy()
-        self.state = nominal_state_k.copy()
-        self.error_state_cov = (np.eye(tmp_matrix.shape[0]) - tmp_matrix) @ error_P_k
+        if len(r_k) > 0:
+            # Final update after convergence
+            tmp_matrix = K_k @ error_H_k
+            self.nominal_state = nominal_state_k.copy()
+            self.state = nominal_state_k.copy()
+            self.error_state_cov = (np.eye(tmp_matrix.shape[0]) - tmp_matrix) @ error_P_k
 
-        # Error state jacobian reset
-        # * Since nominal state is updated, error state mean is zero.
-        # * Just need to express final covariance in the final updated state's frame.
-        G_reset = self.error_state_to_state_diff_jacobian(state_step_k)
-        self.error_state_cov = G_reset @ self.error_state_cov @ G_reset.T
+            # Express the covariance in the final updated state's frame.
+            G_reset = self.error_state_to_state_diff_jacobian(state_step_k)
+            self.error_state_cov = G_reset @ self.error_state_cov @ G_reset.T
 
         # Add the scan to the map only after the pose is corrected. Adding it earlier would let
         # every point match itself and make the LiDAR residuals meaningless.

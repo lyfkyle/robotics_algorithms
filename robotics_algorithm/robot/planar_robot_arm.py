@@ -58,7 +58,7 @@ class PlanarRobotArm(Robot):
             T_03 = T_01 @ T_12 @ T_23
 
             self.T_base2eef = T_03
-            return tf_utils.se3_to_planar_pose(T_03)  # return the end effector pose (x, y, theta)
+            return tf_utils.T_to_se2_pose(T_03)  # return the end effector pose (x, y, theta)
 
         elif method == 'exponential':
             screw_1 = np.array([0, 0, 1, 0, 0, 0])  # screw axis for revolute joint 1 at the base
@@ -81,7 +81,7 @@ class PlanarRobotArm(Robot):
             T_03 = T_01 @ T_12 @ T_23 @ M
             self.T_base2eef = T_03
 
-            return tf_utils.se3_to_planar_pose(T_03)  # return the end effector pose (x, y, theta)
+            return tf_utils.T_to_se2_pose(T_03)  # return the end effector pose (x, y, theta)
 
     def inverse_kinematics_analytic(self, eef_pose_se2):
         """Analytically solve for joint configuration given a desired end-effector pose.

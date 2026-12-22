@@ -1,25 +1,24 @@
 import numpy as np
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation as R
 
 import robotics_algorithm.utils.math_utils as math_utils
 
 
 def get_R(rotvec):
     """Get a 3x3 rotation matrix from a rotation vector."""
-    return Rotation.from_rotvec(rotvec).as_matrix()
-
+    return R.from_rotvec(rotvec).as_matrix()
 
 def get_T(pos, rotvec):
     """Get a 4x4 SE(3) transformation matrix for translation (x, y, z) and rotation given by a rotation vector."""
     T = np.eye(4)
-    T[0:3, 0:3] = Rotation.from_rotvec(rotvec).as_matrix()
+    T[0:3, 0:3] = R.from_rotvec(rotvec).as_matrix()
     T[0:3, 3] = pos
     return T
 
 def get_T_from_pos_quat(pos, quat, scalar_first=True):
     """Get a 4x4 SE(3) transformation matrix from position and quaternion."""
     T = np.eye(4)
-    T[0:3, 0:3] = Rotation.from_quat(quat, scalar_first=scalar_first).as_matrix()
+    T[0:3, 0:3] = R.from_quat(quat, scalar_first=scalar_first).as_matrix()
     T[0:3, 3] = pos
     return T
 
@@ -47,10 +46,10 @@ def transform_points(T: np.ndarray, points: np.ndarray) -> np.ndarray:
     transformed_points_homogeneous = T @ points_homogeneous.T
     return transformed_points_homogeneous[:3, :].T
 
-def se3_to_planar_pose(T):
+def T_to_se2_pose(T):
     """Extract a planar SE(2) pose (x, y, theta) from a 4x4 SE(3) matrix, assuming rotation about z only."""
     x, y = T[0, 3], T[1, 3]
-    theta = math_utils.normalize_angle(Rotation.from_matrix(T[0:3, 0:3]).as_rotvec()[2])
+    theta = math_utils.normalize_angle(R.from_matrix(T[0:3, 0:3]).as_rotvec()[2])
     return np.array([x, y, theta])
 
 
