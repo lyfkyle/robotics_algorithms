@@ -1,7 +1,7 @@
 import numpy as np
 
 from robotics_algorithm.env.continuous_2d.diff_drive_2d_planning import DiffDrive2DPlanningWithCost
-from robotics_applications.navigation.cost_aware_diff_drive_path_planning.cost_aware_diff_drive_path_planning import (
+from robotics_algorithm.domain_algorithms.navigation.cost_aware_diff_drive_path_planning.cost_aware_diff_drive_path_planning import (
     CostAwareDiffDrivePlanner,
 )
 

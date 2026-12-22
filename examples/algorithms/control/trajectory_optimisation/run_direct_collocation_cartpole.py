@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-from robotics_algorithm.control.trajectory_optimisation.direct_collocation import DirectCollocation
+from robotics_algorithm.core_algorithms.control.trajectory_optimisation.direct_collocation import DirectCollocation
 from robotics_algorithm.env.cartpole_balance import CartPoleEnv
 
 # Use quadratic reward for trajectory optimization

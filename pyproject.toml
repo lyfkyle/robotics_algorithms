@@ -27,7 +27,7 @@ license-files = ["LICEN[CS]E.*"]
 test = ["pytest"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["robotics_algorithm", "robotics_applications"]
+packages = ["robotics_algorithm"]
 
 [tool.ruff]
 line-length = 100

@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-from robotics_algorithm.control.trajectory_optimisation.ilqr import iLQR
+from robotics_algorithm.core_algorithms.control.trajectory_optimisation.ilqr import iLQR
 from robotics_algorithm.env.planar_quadrotor_hover import PlanarQuadrotorHoverEnv
 
 

@@ -1,6 +1,6 @@
 import numpy as np
 
-from robotics_algorithm.control.optimal_control.convex_mpc import ConvexMPC
+from robotics_algorithm.core_algorithms.control.optimal_control.convex_mpc import ConvexMPC
 from robotics_algorithm.env.cartpole_balance import CartPoleEnv
 
 

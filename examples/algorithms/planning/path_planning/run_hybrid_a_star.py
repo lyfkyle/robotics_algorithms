@@ -4,7 +4,7 @@ import time
 import numpy as np
 
 from robotics_algorithm.env.continuous_2d.diff_drive_2d_planning import DiffDrive2DPlanning
-from robotics_algorithm.planning.path_planning.hybrid_a_star import HybridAStar
+from robotics_algorithm.core_algorithms.planning.path_planning.hybrid_a_star import HybridAStar
 
 # Initialize environment
 env = DiffDrive2DPlanning(discrete_action=True)  # use discrete action for Hybrid A*

@@ -2,7 +2,7 @@ import json
 import math
 import os.path as osp
 
-from robotics_algorithm.control.path_follow_control.dwa import DWA
+from robotics_algorithm.core_algorithms.control.path_follow_control.dwa import DWA
 from robotics_algorithm.env.continuous_2d.diff_drive_2d_control import DiffDrive2DControl
 
 CUR_DIR = osp.join(osp.dirname(osp.abspath(__file__)))

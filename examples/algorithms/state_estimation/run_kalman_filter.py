@@ -3,7 +3,7 @@ import random
 import matplotlib.pyplot as plt
 
 from robotics_algorithm.env.continuous_1d.double_integrator_env import DoubleIntegratorEnv
-from robotics_algorithm.state_estimation.kalman_filter import KalmanFilter
+from robotics_algorithm.core_algorithms.state_estimation.kalman_filter import KalmanFilter
 
 # Env
 env = DoubleIntegratorEnv(observation_noise_std=0.1, state_transition_noise_std=0.1)

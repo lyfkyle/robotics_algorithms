@@ -1,7 +1,7 @@
 import numpy as np
 
 from robotics_algorithm.env.planar_quadrotor_hover import PlanarQuadrotorHoverEnv
-from robotics_algorithm.control.optimal_control.lqr import LQR
+from robotics_algorithm.core_algorithms.control.optimal_control.lqr import LQR
 
 # discrete time model
 env = PlanarQuadrotorHoverEnv(

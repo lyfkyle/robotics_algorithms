@@ -2,7 +2,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from robotics_algorithm.env.continuous_2d.diff_drive_2d_localization import DiffDrive2DLocalization
-from robotics_algorithm.state_estimation.amcl import AMCL
+from robotics_algorithm.core_algorithms.state_estimation.amcl import AMCL
 
 
 def spiral_velocity(spiral_radius, spiral_growth_rate, time, linear_velocity):

@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from robotics_algorithm.env.discrete_world_1d import DiscreteWorld1D
-from robotics_algorithm.state_estimation.discrete_bayes_filter import DiscreteBayesFilter
+from robotics_algorithm.core_algorithms.state_estimation.discrete_bayes_filter import DiscreteBayesFilter
 
 # env
 env = DiscreteWorld1D()

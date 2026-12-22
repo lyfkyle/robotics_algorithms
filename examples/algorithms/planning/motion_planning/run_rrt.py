@@ -3,7 +3,7 @@ import numpy as np
 
 from robotics_algorithm.env.base_env import BaseEnv
 from robotics_algorithm.env.continuous_2d.omni_2d_planning import OmniDrive2DPlanning
-from robotics_algorithm.planning.motion_planning.rrt import RRT
+from robotics_algorithm.core_algorithms.planning.motion_planning.rrt import RRT
 
 # Initialize environment
 env = OmniDrive2DPlanning()

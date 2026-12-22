@@ -3,7 +3,7 @@ import os.path as osp
 import numpy as np
 
 from robotics_algorithm.env.continuous_2d.diff_drive_2d_control import DiffDrive2DControl
-from robotics_algorithm.control.optimal_control.convex_mpc import ConvexMPC
+from robotics_algorithm.core_algorithms.control.optimal_control.convex_mpc import ConvexMPC
 
 CUR_DIR = osp.join(osp.dirname(osp.abspath(__file__)))
 

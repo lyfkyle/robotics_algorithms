@@ -19,17 +19,22 @@ The package targets Python `>=3.10`.
 # 3. Repository structure, guidelines, and naming conventions
 
 - `robotics_algorithm/` is the importable package.
+- `robotics_algorithm/core_algorithms/` contains core robotics algorithms.
+- `robotics_algorithm/domain_algorithms/` contains domain-specific algorithms, using core algorithms as the fundations but with domain-specific tricks and adaptations. (E.g Extended Kalman Filter vs Fast-LIO2).
 - `robotics_algorithm/env/` contains the shared `BaseEnv` abstraction and concrete environments.
 - `robotics_algorithm/robot/` contains robot dynamics and kinematics models.
-- `robotics_algorithm/planning/` contains path planning, motion planning, and MDP/POMDP planning algorithms.
-- `robotics_algorithm/control/` contains classical, optimal, and navigation control algorithms.
-- `robotics_algorithm/state_estimation/` contains state estimation algorithms such as localization and SLAM.
-- `robotics_algorithm/learning/` contains learning algorithms such as reinforcement learning and behaviour cloning.
+- `robotics_algorithm/core_algorithms/planning/` contains path planning, motion planning, and MDP/POMDP
+  planning algorithms.
+- `robotics_algorithm/core_algorithms/control/` contains classical, optimal, and navigation control algorithms.
+- `robotics_algorithm/core_algorithms/state_estimation/` contains state estimation algorithms such as
+  localization and SLAM.
+- `robotics_algorithm/core_algorithms/learning/` contains learning algorithms such as reinforcement
+  learning and behaviour cloning.
 - `robotics_algorithm/utils/` contains shared math, MDP, tree, and model helpers.
 - `examples/algorithms/` contains runnable scripts that demonstrate individual algorithms.
 - `examples/applications/` is for runnable demonstrations of higher-level applications.
 - `tests/` contains pytest tests that check expected behavior.
-- `robotics_applications/` contains higher-level robotics applications built from algorithms and models.
+- `robotics_algorithm/domain_algorithms/navigation/` contains cost-aware path planning and Fast-LIO2.
 
 Keep algorithms separate from problems: consume a `BaseEnv` or robot model rather than baking a specific world into an
 algorithm. `BaseEnv` defines state, action, observation, transition, reward, observability, and Gymnasium-style stepping;

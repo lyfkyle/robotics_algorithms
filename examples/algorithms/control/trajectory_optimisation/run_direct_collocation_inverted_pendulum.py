@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-from robotics_algorithm.control.trajectory_optimisation.direct_collocation import DirectCollocation
+from robotics_algorithm.core_algorithms.control.trajectory_optimisation.direct_collocation import DirectCollocation
 from robotics_algorithm.env.inverted_pendulum import InvertedPendulumEnv
 
 

@@ -2,7 +2,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from robotics_algorithm.env.classic_mdp.frozen_lake import FrozenLake
-from robotics_algorithm.learning.reinforcement_learning.sarsa import SARSA
+from robotics_algorithm.core_algorithms.learning.reinforcement_learning.sarsa import SARSA
 from robotics_algorithm.utils.math_utils import smooth
 from robotics_algorithm.utils.mdp_utils import make_greedy_policy
 

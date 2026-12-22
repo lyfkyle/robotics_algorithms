@@ -1,7 +1,7 @@
 import numpy as np
 
 from robotics_algorithm.env.continuous_1d.double_integrator_env import DoubleIntegratorEnv
-from robotics_algorithm.control.optimal_control.lqr import LQR
+from robotics_algorithm.core_algorithms.control.optimal_control.lqr import LQR
 
 # Test 1
 # discrete time model, solve dare using scipy

@@ -4,7 +4,7 @@ import networkx as nx
 import numpy as np
 
 from robotics_algorithm.env.base_env import BaseEnv, EnvType, SpaceType
-from robotics_algorithm.planning.motion_planning.rrt import RRT
+from robotics_algorithm.core_algorithms.planning.motion_planning.rrt import RRT
 
 
 class RRTConnect:

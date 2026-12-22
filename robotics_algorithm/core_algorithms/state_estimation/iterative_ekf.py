@@ -2,7 +2,7 @@ import numpy as np
 from typing import override
 
 from robotics_algorithm.env.base_env import BaseEnv
-from robotics_algorithm.state_estimation.extended_kalman_filter import ExtendedKalmanFilter
+from robotics_algorithm.core_algorithms.state_estimation.extended_kalman_filter import ExtendedKalmanFilter
 
 
 class IEKF(ExtendedKalmanFilter):

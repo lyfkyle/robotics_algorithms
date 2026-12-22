@@ -7,8 +7,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from robotics_algorithm.env.continuous_2d.diff_drive_2d_localization import DiffDrive2DLocalization
-from robotics_algorithm.state_estimation.extended_kalman_filter import ExtendedKalmanFilter
-from robotics_algorithm.state_estimation.iterative_ekf import IEKF
+from robotics_algorithm.core_algorithms.state_estimation.extended_kalman_filter import ExtendedKalmanFilter
+from robotics_algorithm.core_algorithms.state_estimation.iterative_ekf import IEKF
 from robotics_algorithm.utils.ui_utils import LiveLocalizationPlot
 
 

@@ -3,7 +3,7 @@ import numpy as np
 from robotics_algorithm.env.classic_mdp.windy_grid_world import WindyGridWorld
 from robotics_algorithm.env.classic_mdp.cliff_walking import CliffWalking
 from robotics_algorithm.env.classic_mdp.frozen_lake import FrozenLake
-from robotics_algorithm.planning.mdp.value_iteration import ValueIteration
+from robotics_algorithm.core_algorithms.planning.mdp.value_iteration import ValueIteration
 
 envs = [FrozenLake(dense_reward=True), CliffWalking(), WindyGridWorld()]
 

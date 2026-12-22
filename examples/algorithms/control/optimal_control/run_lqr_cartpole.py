@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-from robotics_algorithm.control.optimal_control.lqr import LQR
+from robotics_algorithm.core_algorithms.control.optimal_control.lqr import LQR
 from robotics_algorithm.env.cartpole_balance import CartPoleEnv
 
 

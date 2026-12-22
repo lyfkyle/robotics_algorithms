@@ -1,7 +1,7 @@
 import numpy as np
 
 from robotics_algorithm.env.inverted_pendulum import InvertedPendulumEnv
-from robotics_algorithm.control.optimal_control.convex_mpc import ConvexMPC
+from robotics_algorithm.core_algorithms.control.optimal_control.convex_mpc import ConvexMPC
 
 # discrete time model
 env = InvertedPendulumEnv(mode='swing_up')

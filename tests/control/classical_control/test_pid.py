@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from robotics_algorithm.control.classical_control.pid import PID
+from robotics_algorithm.core_algorithms.control.classical_control.pid import PID
 from robotics_algorithm.env.base_env import SpaceType
 
 

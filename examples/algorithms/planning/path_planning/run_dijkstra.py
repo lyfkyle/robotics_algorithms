@@ -3,7 +3,7 @@ import time
 import numpy as np
 
 from robotics_algorithm.env.discrete_world_2d import GridWorldMaze
-from robotics_algorithm.planning.path_planning.dijkstra import Dijkstra
+from robotics_algorithm.core_algorithms.planning.path_planning.dijkstra import Dijkstra
 
 # Initialize environment
 env = GridWorldMaze()

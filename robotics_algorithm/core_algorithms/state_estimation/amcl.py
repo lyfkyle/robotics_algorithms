@@ -5,7 +5,7 @@ from collections import defaultdict
 import random
 
 from robotics_algorithm.env.base_env import PartiallyObservableEnv
-from robotics_algorithm.state_estimation.particle_filter import ParticleFilter
+from robotics_algorithm.core_algorithms.state_estimation.particle_filter import ParticleFilter
 
 
 class AMCL(ParticleFilter):

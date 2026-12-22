@@ -1,7 +1,7 @@
 import numpy as np
 
 from robotics_algorithm.env.planar_quadrotor_hover import PlanarQuadrotorHoverEnv
-from robotics_algorithm.control.optimal_control.convex_mpc import ConvexMPC
+from robotics_algorithm.core_algorithms.control.optimal_control.convex_mpc import ConvexMPC
 
 # discrete time model
 env = PlanarQuadrotorHoverEnv(hover_pos=0.5, hover_height=1.0, quadratic_reward=True, term_if_constraints_violated=True)
