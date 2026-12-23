@@ -218,7 +218,7 @@ def create_plot(env, fast_lio):
 lidar_pos_body = [0.0, 0.0, 0.0]
 lidar_quat_body = [0.0, 0.0, 0.0, 1.0]
 env = DiffDriveLocalization(lidar_pos_body=lidar_pos_body,
-                            lidar_quat_body=lidar_quat_body)
+                            lidar_quat_body=lidar_quat_body, action_dt=0.02)
 fast_lio = FastLIO2(env)
 
 # Test 1: empty environment, spiral trajectory, robot start at (5,5)
@@ -239,13 +239,18 @@ plt.show(block=False)
 plt.pause(0.001)
 
 # Command the robot to follow a spiral trajectory.
-for step in range(500):
+for step in range(1000):
     if not plt.fignum_exists(fig.number):
         break
     action = spiral_velocity(0.5, 0.02, step * env.action_dt, 0.15)
     observation, _, terminated, truncated, info = env.step(action)
+    
+    # IMU prediction happens at action_dt, 50Hz
     fast_lio.predict(info['imu'])
-    fast_lio.update(observation)
+
+    # lidar measurement happens at much slower rate, 5Hz
+    if step % 10 == 0:
+        fast_lio.update(observation)
 
     true_positions.append(env.cur_state[:2].copy())
     estimated_positions.append(fast_lio.state[:2].copy())
