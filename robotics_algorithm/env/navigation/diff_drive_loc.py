@@ -27,9 +27,11 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
     fixed position and orientation relative to the body. Motion is planar, not a
     full six-degree-of-freedom simulation.
 
-    Reset and step return an (N, 3) point cloud in the sensor frame. The info
-    dictionary contains ``imu`` (three-axis specific force then angular velocity,
-    in the sensor frame) and ``timestamp`` in seconds. Scans are instantaneous.
+    Reset and step return an (N, 3) point cloud in the sensor frame. Steps without
+    a scheduled lidar scan return an empty (0, 3) array. The info dictionary
+    contains ``imu`` (three-axis specific force then angular velocity, in the
+    sensor frame), ``timestamp`` in seconds, and ``lidar_updated``. Scans are
+    instantaneous and are sampled at the first step at or after their scheduled time.
     The IMU reports specific force derived from interval-average world
     acceleration and gravity, expressed in the end-of-step IMU frame; the
     initial IMU assumes rest. Velocity commands change instantaneously, so
@@ -61,6 +63,7 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
         imu_gyro_noise_std=0.001,
         imu_accel_bias=(0.0, 0.0, 0.0),
         imu_gyro_bias=(0.0, 0.0, 0.0),
+        lidar_freq=None,
     ):
         """Initialize the environment and sensor models.
 
@@ -84,6 +87,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
             imu_gyro_noise_std (float): Gyroscope noise standard deviation in rad/s.
             imu_accel_bias (sequence): Constant IMU-frame accelerometer bias in m/s^2.
             imu_gyro_bias (sequence): Constant IMU-frame gyroscope bias in rad/s.
+            lidar_freq (float, optional): Lidar scan frequency in Hz. Defaults to one scan
+                per step. At most one scan can be returned per step.
 
         Raises:
             ValueError: If a sensor, room, or timing parameter is invalid.
@@ -121,6 +126,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
             or not np.all(np.isfinite(gyro_bias))
         ):
             raise ValueError('Invalid room, timing, or sensor parameters')
+        if lidar_freq is not None and (not np.isfinite(lidar_freq) or lidar_freq <= 0):
+            raise ValueError('lidar_freq must be finite and positive')
 
         super().__init__()
 
@@ -166,6 +173,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
             low=[0] * ray_count, high=[lidar_range] * ray_count
         )
         self.lidar_range = lidar_range
+        self.lidar_freq = 1.0 / action_dt if lidar_freq is None else float(lidar_freq)
+        self._last_lidar_tick = 0
         self.angle_min = lidar_angle_min
         self.angle_max = lidar_angle_max
         self.angle_increment = lidar_angle_increment
@@ -188,7 +197,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
 
         Returns:
             tuple: An (N, 3) lidar-frame point cloud and an info dictionary with
-                the six-element IMU-frame measurement and timestamp in seconds.
+                the six-element IMU-frame measurement, timestamp in seconds, and
+                ``lidar_updated`` flag. The initial scan is sampled at time zero.
 
         Raises:
             ValueError: If the default start pose is invalid for the room.
@@ -196,6 +206,7 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
         """
         self.timestamp = 0.0
         self.step_cnt = 0
+        self._last_lidar_tick = 0
         self._last_imu_lin_vel_world = np.zeros(3)
 
         if random_env:
@@ -222,6 +233,7 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
         info = {
             'imu': self._sample_imu(self.cur_state, np.zeros(2)),
             'timestamp': self.timestamp,
+            'lidar_updated': True,
         }
         self._last_imu_sample = info['imu'].copy()
         return points, info
@@ -332,7 +344,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
         Returns:
             tuple: An (N, 3) lidar-frame point cloud, zero reward, collision
                 termination flag, time-limit truncation flag, and info dictionary
-                containing IMU-frame measurement, timestamp, and collision flag.
+                containing IMU-frame measurement, timestamp, collision flag, and
+                ``lidar_updated``. A step without a scan returns an empty (0, 3) array.
                 A colliding motion is rejected and the robot stops for the interval.
 
         Raises:
@@ -346,19 +359,29 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
             self.cur_state, action
         )
 
-        # Sample IMU and lidar
+        # Sample the IMU every step and lidar at its scheduled rate.
         imu_action = np.zeros(2) if terminated else action
         imu_data = self._sample_imu(new_state, imu_action)
-        lidar_points = self.sample_observation(new_state)
+        timestamp = (self.step_cnt + 1) * self.action_dt
+        lidar_phase = timestamp * self.lidar_freq
+        rounding_tolerance = 4 * np.finfo(float).eps * max(1.0, abs(lidar_phase))
+        lidar_tick = int(np.floor(lidar_phase + rounding_tolerance))
+        lidar_updated = lidar_tick > self._last_lidar_tick
+        lidar_points = (
+            self.sample_observation(new_state) if lidar_updated else np.empty((0, 3))
+        )
 
         self.cur_state = new_state
         self.step_cnt += 1
-        self.timestamp = self.step_cnt * self.action_dt
+        self.timestamp = timestamp
+        if lidar_updated:
+            self._last_lidar_tick = lidar_tick
 
         # IMU data enters info
         info.update(
             imu=imu_data,
             timestamp=self.timestamp,
+            lidar_updated=lidar_updated,
         )
         
         self._last_lidar_scan = lidar_points.copy()
@@ -517,6 +540,8 @@ class DiffDriveLocalization(StochasticEnv, PartiallyObservableEnv):
     @override
     def sample_observation(self, state):
         """Sample a lidar scan with independent Gaussian range noise.
+
+        This samples on demand; only ``step`` applies the lidar frequency.
 
         Args:
             state (np.ndarray): Body pose [x, y, yaw] in the world frame.
