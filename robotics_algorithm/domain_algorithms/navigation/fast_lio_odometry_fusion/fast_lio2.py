@@ -25,7 +25,7 @@ class LocalGridMap:
             angle_increment (float): Angular spacing between lidar rays in radians.
             lidar_noise_std (float): Lidar range noise standard deviation in meters.
         """
-        self._grid_resolution = 0.025  # meters
+        self._grid_resolution = 0.05  # meters
         self._occupied_cells = set()
         self._points_array = None
         self._tree = None

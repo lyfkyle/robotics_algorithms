@@ -1,3 +1,7 @@
+import argparse
+import json
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 from matplotlib.patches import FancyArrowPatch
@@ -30,7 +34,7 @@ def spiral_velocity(spiral_radius, spiral_growth_rate, time, linear_velocity):
 
     return linear_velocity, angular_velocity
 
-def create_plot(env, fast_lio):
+def create_plot(env, fast_lio, reference_path=None):
     """Create the visualization and an update function for one run.
 
     Robot poses and trajectories refresh every step; scans, maps, and the state
@@ -39,6 +43,7 @@ def create_plot(env, fast_lio):
     Args:
         env (DiffDriveLocalization): The reset environment for the run.
         fast_lio (FastLIO2): The filter being visualized.
+        reference_path (np.ndarray, optional): Reference poses to show in the environment.
 
     Returns:
         tuple: The figure and a function accepting position histories and a lidar scan.
@@ -46,7 +51,10 @@ def create_plot(env, fast_lio):
     plt.ion()
     fig = plt.figure(figsize=(12, 7))
     grid = fig.add_gridspec(2, 3, width_ratios=(1.8, 1, 1.05))
-    env_ax = fig.add_subplot(grid[:, 0])
+    env_grid = grid[:, 0].subgridspec(2, 1, height_ratios=(1, 0.25), hspace=0.05)
+    env_ax = fig.add_subplot(env_grid[0])
+    legend_ax = fig.add_subplot(env_grid[1])
+    legend_ax.set_axis_off()
     map_ax = fig.add_subplot(grid[0, 1])
     association_ax = fig.add_subplot(grid[1, 1])
     state_ax = fig.add_subplot(grid[:, 2])
@@ -63,6 +71,10 @@ def create_plot(env, fast_lio):
         [], colors='tab:red', linewidths=1, label='Estimated point-to-line residual'
     )
     env_ax.add_collection(env_residuals)
+    if reference_path is not None:
+        env_ax.plot(
+            reference_path[:, 0], reference_path[:, 1], '--', c='gray', label='Reference path'
+        )
     truth_path, = env_ax.plot([], [], c='tab:blue', label='Ground truth')
     estimate_path, = env_ax.plot([], [], c='tab:green', label='Fast-LIO estimate')
     truth_position, = env_ax.plot([], [], 'o', c='tab:blue', markersize=8)
@@ -78,7 +90,10 @@ def create_plot(env, fast_lio):
     env_ax.add_patch(truth_heading)
     env_ax.add_patch(estimate_heading)
     env_ax.set(xlim=(-0.5, env.size + 0.5), ylim=(-0.5, env.size + 0.5))
-    env_legend = env_ax.legend(loc='upper right')
+    handles, labels = env_ax.get_legend_handles_labels()
+    env_legend = legend_ax.legend(
+        handles, labels, loc='center', ncol=2, fontsize='x-small', columnspacing=0.8
+    )
 
     map_plots = []
     map_centers = []
@@ -99,17 +114,13 @@ def create_plot(env, fast_lio):
     association_points = association_ax.scatter(
         [], [], s=10, c='tab:red', alpha=0.5, label='Map points used'
     )
-    association_scan = association_ax.scatter(
-        [], [], s=8, c='tab:orange', label='LiDAR scan (estimated pose)'
-    )
     association_residuals = LineCollection(
         [], colors='tab:red', linewidths=1, label='Point-to-line residual'
     )
     association_ax.add_collection(association_residuals)
     map_ax.set_title('Local map (world-aligned)')
-    association_ax.set_title('LiDAR associations (last linearization)')
+    association_ax.set_title('Matched map points (red)')
     map_legend = map_ax.legend(loc='upper right', fontsize='small')
-    association_legend = association_ax.legend(loc='upper right', fontsize='small')
     for ax in (env_ax, map_ax, association_ax):
         ax.set(xlabel='x (m)', ylabel='y (m)')
         ax.set_aspect('equal', adjustable='box')
@@ -124,13 +135,13 @@ def create_plot(env, fast_lio):
 
     scan_artists = [
         env_map, env_scan, env_residuals, *map_plots, *map_centers, *map_boundaries,
-        association_points, association_scan, association_residuals, state_text,
+        association_points, association_residuals, state_text,
     ]
     motion_artists = [
         truth_path, estimate_path, truth_position, estimate_position, truth_heading,
         estimate_heading, *map_robots, env_title,
     ]
-    legends = (env_legend, map_legend, association_legend)
+    legends = (env_legend, map_legend)
     scan_artists.sort(key=lambda artist: artist.get_zorder())
     motion_artists.sort(key=lambda artist: artist.get_zorder())
     use_blit = fig.canvas.supports_blit
@@ -216,7 +227,6 @@ def create_plot(env, fast_lio):
             for map_plot in map_plots:
                 map_plot.set_offsets(map_points[:, :2])
             association_points.set_offsets(fast_lio.last_association_map_points_world[:, :2])
-            association_scan.set_offsets(fast_lio.last_scan_points_world[:, :2])
             association_residuals.set_segments(
                 fast_lio.last_association_segments_world[:, :, :2]
             )
@@ -294,61 +304,96 @@ def create_plot(env, fast_lio):
 
     return fig, update_plot
 
-# Init env and algorithm
-lidar_pos_body = np.array([0.0, 0.0, 0.0])
-lidar_quat_body = np.array([0.0, 0.0, 0.0, 1.0])
-env = DiffDriveLocalization(lidar_pos_body=lidar_pos_body,
-                            lidar_quat_body=lidar_quat_body, action_dt=0.02, lidar_freq=5)
-fast_lio = FastLIO2(env)
+def path_actions(path, action_dt):
+    """Replay the 0.1-second Hybrid A* waypoints using velocity commands.
 
-# Test 1: empty environment, spiral trajectory, robot start at (5,5)
-observation, info = env.reset(empty=True, random_env=False)
-env.cur_state[:2] = np.array([5.0, 5.0])
-observation = env.sample_observation(env.cur_state)
+    Args:
+        path (np.ndarray): Reference poses [x, y, yaw].
+        action_dt (float): Environment time step in seconds.
 
-initial_pos, initial_quat = se2_to_pos_quat(env.cur_state[:3], scalar_first=True)
-fast_lio.set_initial_state(initial_pos,initial_quat)
+    Yields:
+        np.ndarray: Forward and angular velocity for one environment step.
 
-true_positions = [env.cur_state[:2].copy()]
-estimated_positions = [fast_lio.nominal_state[:2].copy()]
-print('Showing the last LiDAR linearization and point-to-line residuals.')
+    Raises:
+        ValueError: If the time step cannot evenly divide the waypoint interval.
+    """
+    path_dt = 0.1
+    steps = round(path_dt / action_dt)
+    if steps < 1 or not np.isclose(steps * action_dt, path_dt):
+        raise ValueError('action_dt must evenly divide the 0.1-second waypoint interval')
 
-fig, update_plot = create_plot(env, fast_lio)
-update_plot(true_positions, estimated_positions, observation, info['lidar_updated'])
-plt.show(block=False)
-plt.pause(0.001)
+    for start, end in zip(path[:-1], path[1:]):
+        yaw_delta = np.arctan2(np.sin(end[2] - start[2]), np.cos(end[2] - start[2]))
+        action = np.array([np.linalg.norm(end[:2] - start[:2]) / path_dt, yaw_delta / path_dt])
+        for _ in range(steps):
+            yield action
 
-# Command the robot to follow a spiral trajectory.
-for step in range(5000):
-    if not plt.fignum_exists(fig.number):
-        break
 
-    action = spiral_velocity(0.5, 0.02, step * env.action_dt, 0.15)
-    observation, _, terminated, truncated, info = env.step(action)
+def main():
+    """Run the selected Fast-LIO example."""
+    parser = argparse.ArgumentParser(description='Visualize Fast-LIO on simulated trajectories.')
+    parser.add_argument('--test', type=int, choices=(1, 2), default=1)
+    args = parser.parse_args()
 
-    # IMU prediction happens at action_dt, 50Hz
-    fast_lio.predict(info['imu'])
+    env = DiffDriveLocalization(action_dt=0.02, lidar_freq=5)
+    reference_path = None
+    if args.test == 1:
+        # Empty environment and spiral trajectory, starting at (5, 5).
+        observation, info = env.reset(empty=True, random_env=False)
+        env.cur_state[:2] = np.array([5.0, 5.0])
+        observation = env.sample_observation(env.cur_state)
+        actions = (
+            spiral_velocity(0.5, 0.02, step * env.action_dt, 0.15)
+            for step in range(5000)
+        )
+    else:
+        # The path was planned for the default fixed obstacle layout.
+        with Path(__file__).with_name('example_path.json').open() as path_file:
+            reference_path = np.asarray(json.load(path_file), dtype=float)
+        observation, info = env.reset(empty=False, random_env=False)
+        if not np.allclose(env.cur_state, reference_path[0]):
+            raise ValueError('The reference path must start at the default initial pose')
+        actions = path_actions(reference_path, env.action_dt)
 
-    # lidar measurement happens at much slower rate, 5Hz
-    if info['lidar_updated']:
-        fast_lio.update(observation)
+    # Construct a fresh filter for each run, including its covariance and local map.
+    fast_lio = FastLIO2(env)
+    initial_pos, initial_quat = se2_to_pos_quat(env.cur_state[:3], scalar_first=True)
+    fast_lio.set_initial_state(initial_pos, initial_quat)
 
-    true_positions.append(env.cur_state[:2].copy())
-    estimated_positions.append(fast_lio.state[:2].copy())
+    true_positions = [env.cur_state[:2].copy()]
+    estimated_positions = [fast_lio.nominal_state[:2].copy()]
+    print('Showing the last LiDAR linearization and point-to-line residuals.')
+
+    fig, update_plot = create_plot(env, fast_lio, reference_path)
     update_plot(true_positions, estimated_positions, observation, info['lidar_updated'])
+    plt.show(block=False)
     plt.pause(0.001)
 
-    if terminated or truncated:
-        print('Spiral stopped early due to termination or truncation.')
-        break
+    for action in actions:
+        if not plt.fignum_exists(fig.number):
+            break
 
-plt.ioff()
-if plt.fignum_exists(fig.number):
-    plt.show()
+        observation, _, terminated, truncated, info = env.step(action)
+        fast_lio.predict(info['imu'])
+        if info['lidar_updated']:
+            fast_lio.update(observation)
 
-# TODO Test 2: Env with obstacles, follows a predefined trajectory
-# env.reset()
-# fast_lio.reset()
+        true_positions.append(env.cur_state[:2].copy())
+        estimated_positions.append(fast_lio.state[:2].copy())
+        update_plot(true_positions, estimated_positions, observation, info['lidar_updated'])
+        plt.pause(0.001)
+
+        if terminated or truncated:
+            print(f'Test {args.test} stopped early due to termination or truncation.')
+            break
+
+    plt.ioff()
+    if plt.fignum_exists(fig.number):
+        plt.show()
+
+
+if __name__ == '__main__':
+    main()
 
 # TODO Test 3: Add dynamic obstacles, with collisions that lead to noisy IMU readings
 
